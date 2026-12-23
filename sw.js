@@ -1,4 +1,4 @@
-const CACHE_NAME = 'esp32-thingspeak-pwa-v3'; // 升級版本號，強制瀏覽器更新快取
+const CACHE_NAME = 'esp32-thingspeak-pwa-v4'; // 升級版本號，強制瀏覽器清除舊快取並載入新版 index.html
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -16,7 +16,7 @@ self.addEventListener('install', event => {
   self.skipWaiting();
 });
 
-// 啟用 Service Worker：自動刪除舊版快取 (v1 / v2)
+// 啟用 Service Worker：自動刪除舊版快取 (v1 / v2 / v3)
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => {

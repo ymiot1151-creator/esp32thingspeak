@@ -308,12 +308,11 @@
       position: absolute;
       cursor: pointer;
       top: 0; left: 0; right: 0; bottom: 0;
-      background-color: #cbd5e1; /* 右側 OFF 預設灰色 */
+      background-color: #cbd5e1;
       transition: 0.25s;
       border-radius: 99px;
       box-shadow: inset 0 1px 3px rgba(0,0,0,0.18);
     }
-    /* 滑塊：預設在右側（OFF），checked 時滑向左側（ON） */
     .slider:before {
       position: absolute;
       content: "";
@@ -327,14 +326,33 @@
       box-shadow: 0 2px 4px rgba(0,0,0,0.22);
     }
     .toggle-switch input:checked + .slider:before {
-      transform: translateX(-34px); /* 滑向左側 ON */
+      transform: translateX(-34px);
     }
     .toggle-switch input:checked + .slider.slider-r { background-color: #ef4444; }
     .toggle-switch input:checked + .slider.slider-g { background-color: #22c55e; }
     .toggle-switch input:checked + .slider.slider-b { background-color: #3b82f6; }
-    .toggle-switch input:disabled + .slider {
-      opacity: 0.55;
-      cursor: not-allowed;
+
+    /* 批次送出操作區 */
+    .rgb-action-bar {
+      margin-top: 18px;
+      padding: 14px 16px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    .draft-preview {
+      font-size: 0.92rem;
+      font-weight: 700;
+      color: var(--text);
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
     }
     .hidden { display: none !important; }
   </style>
@@ -500,7 +518,7 @@
     </div>
   </section>
 
-  <!-- ==================== 分頁 3：RGB LED 控制（CH2/CH3 解耦 + 左ON右OFF Switch） ==================== -->
+  <!-- ==================== 分頁 3：RGB LED 控制（CH2/CH3 解耦 + 批次確認送出） ==================== -->
   <section id="tab3" class="tab-panel">
     <div class="status-bar">
       <div>
@@ -538,7 +556,7 @@
           <div class="switch-row">
             <span class="switch-label" id="lbl_on_r">ON</span>
             <label class="toggle-switch">
-              <input type="checkbox" id="sw_r" onchange="onSwitchToggle('r', this.checked)">
+              <input type="checkbox" id="sw_r" onchange="onDraftToggle('r', this.checked)">
               <span class="slider slider-r"></span>
             </label>
             <span class="switch-label active-off" id="lbl_off_r">OFF</span>
@@ -563,7 +581,7 @@
           <div class="switch-row">
             <span class="switch-label" id="lbl_on_g">ON</span>
             <label class="toggle-switch">
-              <input type="checkbox" id="sw_g" onchange="onSwitchToggle('g', this.checked)">
+              <input type="checkbox" id="sw_g" onchange="onDraftToggle('g', this.checked)">
               <span class="slider slider-g"></span>
             </label>
             <span class="switch-label active-off" id="lbl_off_g">OFF</span>
@@ -588,7 +606,7 @@
           <div class="switch-row">
             <span class="switch-label" id="lbl_on_b">ON</span>
             <label class="toggle-switch">
-              <input type="checkbox" id="sw_b" onchange="onSwitchToggle('b', this.checked)">
+              <input type="checkbox" id="sw_b" onchange="onDraftToggle('b', this.checked)">
               <span class="slider slider-b"></span>
             </label>
             <span class="switch-label active-off" id="lbl_off_b">OFF</span>
@@ -596,8 +614,20 @@
         </div>
       </div>
 
-      <div id="rgbMsgBox" style="margin-top:14px; font-size:0.88rem; color:var(--muted); text-align:center;">
-        切換開關（左 ON / 右 OFF）即會將三腳位指令一次寫入 CH2 Field 1~3；右側實際狀態由 CH3 Field 1~3 即時回報。
+      <!-- 批次確認送出控制列 -->
+      <div class="rgb-action-bar">
+        <div class="draft-preview">
+          <span id="draftPreviewText">待送出指令：R:0, G:0, B:0</span>
+          <span id="unsavedBadge" class="badge badge-warn hidden">有未送出的變更</span>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          <button id="btnResetDraft" class="btn btn-outline btn-sm" onclick="resetDraftToCloud()">還原雲端狀態</button>
+          <button id="btnSendRgb" class="btn" onclick="submitRgbDraft()">確認並送出 RGB 指令</button>
+        </div>
+      </div>
+
+      <div id="rgbMsgBox" style="margin-top:12px; font-size:0.88rem; color:var(--muted); text-align:center;">
+        先調整上方 R、G、B 開關（左 ON / 右 OFF），最後點擊「確認並送出 RGB 指令」一次同步寫入 CH2 Field 1~3。
       </div>
     </div>
   </section>
@@ -616,9 +646,11 @@
   let rgbCooldownTimer = null;
   let isRgbCooldown = false;
 
-  // RGB 狀態與時間記錄
-  let rgbCmd = { r: 0, g: 0, b: 0 };
-  let rgbPin = { r: 0, g: 0, b: 0 };
+  // RGB 雲端狀態與草稿狀態
+  let rgbCmd = { r: 0, g: 0, b: 0 };   // CH2 目前雲端值
+  let rgbPin = { r: 0, g: 0, b: 0 };   // CH3 實際腳位值
+  let draftCmd = { r: 0, g: 0, b: 0 }; // 使用者撥動開關後的暫存草稿
+  let isEditingDraft = false;          // 編輯草稿中時，不被 1 秒輪詢覆蓋開關
   let lastCmdTimeStr = '--';
   let lastStateTimeStr = '--';
 
@@ -671,6 +703,7 @@
     initSensorChips();
     initChart();
     loadSavedConfig();
+    updateDraftUI();
   });
 
   function registerServiceWorker() {
@@ -829,12 +862,10 @@
 
   function startAutoPolling() {
     stopAutoPolling();
-    // CH1：每 15 秒更新感測數值與圖表
     sensorTimer = setInterval(() => {
       fetchLatestSensors();
       fetchChartData();
     }, 15000);
-    // CH2（指令）與 CH3（實際狀態）：每 1 秒同步更新一次
     rgbTimer = setInterval(() => {
       fetchCh2Cmd();
       fetchCh3State();
@@ -989,7 +1020,7 @@
     sensorChart.update();
   }
 
-  // ==================== 分頁 3：CH2 指令與 CH3 實際狀態（1 秒同步） ====================
+  // ==================== 分頁 3：CH2 指令與 CH3 實際狀態（1 秒同步 + 批次草稿送出） ====================
   async function fetchCh2Cmd() {
     if (!config.ctrl.id || !config.ctrl.read) return;
     const url = `https://api.thingspeak.com/channels/${config.ctrl.id}/feeds/last.json?api_key=${config.ctrl.read}`;
@@ -1004,7 +1035,13 @@
 
       lastCmdTimeStr = d.created_at ? formatFullDateTime(d.created_at) : '無資料';
       document.getElementById('tab3CmdLastTime').innerText = lastCmdTimeStr;
-      updateRgbCmdUI();
+
+      // 只有在非草稿編輯狀態時，才同步把雲端值帶入草稿開關
+      if (!isEditingDraft) {
+        draftCmd = { ...rgbCmd };
+        updateDraftUI();
+      }
+      updateRgbCmdIndicators();
     } catch (e) {
       console.warn('CH2 指令讀取失敗:', e);
     }
@@ -1030,27 +1067,17 @@
     }
   }
 
-  function updateRgbCmdUI() {
+  function updateRgbCmdIndicators() {
     const names = { r: 'CH2 Field 1 (R 指令)', g: 'CH2 Field 2 (G 指令)', b: 'CH2 Field 3 (B 指令)' };
     ['r', 'g', 'b'].forEach(c => {
       const isOn = rgbCmd[c] === 1;
       const led = document.getElementById(`cmd_led_${c}`);
       const txt = document.getElementById(`cmd_text_${c}`);
-      const sw  = document.getElementById(`sw_${c}`);
-      const lblOn = document.getElementById(`lbl_on_${c}`);
-      const lblOff = document.getElementById(`lbl_off_${c}`);
 
       led.className = isOn ? `led-indicator-sm ${c}-on` : 'led-indicator-sm';
       led.title = `${names[c]}\n日期時間：${lastCmdTimeStr}\n數值：${rgbCmd[c]} (${isOn ? 'ON' : 'OFF'})`;
       txt.innerText = isOn ? 'ON (1)' : 'OFF (0)';
       txt.style.color = isOn ? 'var(--ok)' : 'var(--muted)';
-
-      // 同步左右切換 Switch（左 ON = checked, 右 OFF = unchecked）
-      if (!isRgbCooldown) {
-        sw.checked = isOn;
-      }
-      lblOn.className = isOn ? 'switch-label active-on' : 'switch-label';
-      lblOff.className = isOn ? 'switch-label' : 'switch-label active-off';
     });
   }
 
@@ -1068,39 +1095,71 @@
     });
   }
 
-  async function onSwitchToggle(color, isChecked) {
+  function onDraftToggle(color, isChecked) {
+    draftCmd[color] = isChecked ? 1 : 0;
+    isEditingDraft = true;
+    updateDraftUI();
+  }
+
+  function updateDraftUI() {
+    ['r', 'g', 'b'].forEach(c => {
+      const isOn = draftCmd[c] === 1;
+      const sw = document.getElementById(`sw_${c}`);
+      const lblOn = document.getElementById(`lbl_on_${c}`);
+      const lblOff = document.getElementById(`lbl_off_${c}`);
+
+      sw.checked = isOn;
+      lblOn.className = isOn ? 'switch-label active-on' : 'switch-label';
+      lblOff.className = isOn ? 'switch-label' : 'switch-label active-off';
+    });
+
+    document.getElementById('draftPreviewText').innerText =
+      `待送出指令：R:${draftCmd.r}, G:${draftCmd.g}, B:${draftCmd.b}`;
+
+    const hasDiff = draftCmd.r !== rgbCmd.r || draftCmd.g !== rgbCmd.g || draftCmd.b !== rgbCmd.b;
+    const badge = document.getElementById('unsavedBadge');
+    if (hasDiff) {
+      badge.classList.remove('hidden');
+    } else {
+      badge.classList.add('hidden');
+    }
+  }
+
+  function resetDraftToCloud() {
+    draftCmd = { ...rgbCmd };
+    isEditingDraft = false;
+    updateDraftUI();
+    document.getElementById('rgbMsgBox').innerText = `已還原為目前 CH2 雲端指令 (R:${rgbCmd.r}, G:${rgbCmd.g}, B:${rgbCmd.b})。`;
+  }
+
+  async function submitRgbDraft() {
     if (!config.ctrl.write) {
       document.getElementById('rgbMsgBox').innerText = '尚未設定 CH2 指令頻道的 Write API Key。';
-      document.getElementById(`sw_${color}`).checked = !isChecked;
       return;
     }
     if (isRgbCooldown) {
-      document.getElementById(`sw_${color}`).checked = !isChecked;
-      document.getElementById('rgbMsgBox').innerText = 'CH2 寫入冷卻中，請等待倒數結束再切換。';
+      document.getElementById('rgbMsgBox').innerText = 'CH2 寫入冷卻中，請等待倒數結束再送出（可先調整好開關組合）。';
       return;
     }
 
-    const nextCmd = { ...rgbCmd };
-    nextCmd[color] = isChecked ? 1 : 0;
-
-    // 一次同步寫入 CH2 Field 1~3（不再寫入 Field 4~6）
-    const url = `https://api.thingspeak.com/update?api_key=${config.ctrl.write}&field1=${nextCmd.r}&field2=${nextCmd.g}&field3=${nextCmd.b}`;
-    document.getElementById('rgbMsgBox').innerText = `正在送出指令 -> R:${nextCmd.r}, G:${nextCmd.g}, B:${nextCmd.b} 至 CH2...`;
+    const sendVal = { ...draftCmd };
+    const url = `https://api.thingspeak.com/update?api_key=${config.ctrl.write}&field1=${sendVal.r}&field2=${sendVal.g}&field3=${sendVal.b}`;
+    document.getElementById('rgbMsgBox').innerText = `正在批次送出指令 -> R:${sendVal.r}, G:${sendVal.g}, B:${sendVal.b} 至 CH2...`;
 
     try {
       const res = await fetch(url);
       const entryId = await res.text();
       if (parseInt(entryId) > 0) {
-        rgbCmd = nextCmd;
-        updateRgbCmdUI();
-        document.getElementById('rgbMsgBox').innerText = `指令已寫入 CH2 (Entry ID: ${entryId})，等待 ESP32 執行並回報至 CH3...`;
+        rgbCmd = { ...sendVal };
+        isEditingDraft = false;
+        updateRgbCmdIndicators();
+        updateDraftUI();
+        document.getElementById('rgbMsgBox').innerText = `指令已成功寫入 CH2 (Entry ID: ${entryId})，等待 ESP32 執行並回報至 CH3...`;
         startRgbCooldown();
       } else {
-        document.getElementById(`sw_${color}`).checked = !isChecked;
         document.getElementById('rgbMsgBox').innerText = 'CH2 寫入被拒絕（回傳 0），請確認距離上次寫入已滿 15 秒。';
       }
     } catch (e) {
-      document.getElementById(`sw_${color}`).checked = !isChecked;
       document.getElementById('rgbMsgBox').innerText = `發送失敗：${e.message}`;
     }
   }
@@ -1109,8 +1168,8 @@
     isRgbCooldown = true;
     let sec = 16;
     const badge = document.getElementById('rgbCooldownBadge');
-    const switches = ['sw_r', 'sw_g', 'sw_b'].map(id => document.getElementById(id));
-    switches.forEach(sw => sw.disabled = true);
+    const sendBtn = document.getElementById('btnSendRgb');
+    sendBtn.disabled = true;
     badge.className = 'badge badge-warn';
     badge.innerText = `CH2 冷卻中 (${sec}s)`;
 
@@ -1120,10 +1179,9 @@
       if (sec <= 0) {
         clearInterval(rgbCooldownTimer);
         isRgbCooldown = false;
-        switches.forEach(sw => sw.disabled = false);
+        sendBtn.disabled = false;
         badge.className = 'badge badge-ok';
         badge.innerText = '可發送指令';
-        updateRgbCmdUI();
       } else {
         badge.innerText = `CH2 冷卻中 (${sec}s)`;
       }
