@@ -1,4 +1,4 @@
-const CACHE_NAME = 'esp32-thingspeak-pwa-v1';
+const CACHE_NAME = 'esp32-thingspeak-pwa-v3'; // 升級版本號，強制瀏覽器更新快取
 const CORE_ASSETS = [
   './',
   './index.html',
@@ -6,7 +6,7 @@ const CORE_ASSETS = [
   './icon.png'
 ];
 
-// 安裝 Service Worker：快取核心靜態檔案
+// 安裝 Service Worker：快取新版核心靜態檔案並立即接管
 self.addEventListener('install', event => {
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
@@ -16,7 +16,7 @@ self.addEventListener('install', event => {
   self.skipWaiting();
 });
 
-// 啟用 Service Worker：清除舊版快取
+// 啟用 Service Worker：自動刪除舊版快取 (v1 / v2)
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => {
