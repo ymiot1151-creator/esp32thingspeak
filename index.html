@@ -1,0 +1,1013 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <meta name="theme-color" content="#2563eb">
+  <title>ESP32 物聯網監控台</title>
+  <!-- PWA Manifest -->
+  <link rel="manifest" href="./manifest.json">
+  <link rel="apple-touch-icon" href="./icon.png">
+  <!-- Chart.js CDN -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    :root {
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --primary: #2563eb;
+      --primary-hover: #1d4ed8;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --ok: #16a34a;
+      --ok-bg: #dcfce7;
+      --warn: #d97706;
+      --warn-bg: #fef3c7;
+      --err: #dc2626;
+      --err-bg: #fee2e2;
+      --radius: 12px;
+    }
+
+    * { box-sizing: border-box; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Microsoft JhengHei", sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); padding-bottom: 40px; }
+
+    /* 頂部標題與導覽列 */
+    header {
+      background: var(--card);
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 0;
+      z-index: 100;
+      box-shadow: 0 1px 4px rgba(0,0,0,0.04);
+    }
+    .header-inner {
+      max-width: 1040px;
+      margin: 0 auto;
+      padding: 12px 16px 0 16px;
+    }
+    .app-title {
+      font-size: 1.25rem;
+      font-weight: 800;
+      margin: 0 0 10px 0;
+      color: var(--primary);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    .tabs {
+      display: flex;
+      gap: 4px;
+      overflow-x: auto;
+    }
+    .tab-btn {
+      flex: 1;
+      min-width: 110px;
+      background: transparent;
+      border: none;
+      border-bottom: 3px solid transparent;
+      padding: 10px 12px;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--muted);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: 0.2s;
+    }
+    .tab-btn:hover { color: var(--text); }
+    .tab-btn.active { color: var(--primary); border-bottom-color: var(--primary); }
+
+    /* 主要內容區 */
+    main { max-width: 1040px; margin: 16px auto; padding: 0 16px; }
+    .tab-panel { display: none; }
+    .tab-panel.active { display: block; }
+
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 18px;
+      margin-bottom: 16px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.03);
+    }
+    .card-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 10px;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid var(--border);
+    }
+    .card-title { font-size: 1.05rem; font-weight: 700; margin: 0; }
+
+    /* 狀態列 */
+    .status-bar {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 12px 16px;
+      margin-bottom: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.88rem;
+    }
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      padding: 3px 10px;
+      border-radius: 99px;
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+    .badge-ok { background: var(--ok-bg); color: var(--ok); }
+    .badge-warn { background: var(--warn-bg); color: var(--warn); }
+    .badge-err { background: var(--err-bg); color: var(--err); }
+
+    /* 網格排版 */
+    .grid-2 { display: grid; grid-template-columns: repeat(2, 1fr); gap: 16px; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    @media (max-width: 768px) { .grid-2 { grid-template-columns: 1fr; } }
+    @media (max-width: 600px) { .grid-3 { grid-template-columns: repeat(2, 1fr); } }
+    @media (max-width: 640px) { .rgb-grid { grid-template-columns: 1fr; } }
+
+    /* 表單與按鈕 */
+    label { display: block; font-size: 0.82rem; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    input[type="text"], select {
+      width: 100%;
+      padding: 9px 11px;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      font-size: 0.92rem;
+      margin-bottom: 10px;
+      background: #fff;
+      color: var(--text);
+    }
+    input[type="text"]:focus, select:focus { outline: none; border-color: var(--primary); }
+
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 9px 16px;
+      border-radius: 8px;
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .btn:hover:not(:disabled) { background: var(--primary-hover); }
+    .btn:disabled { background: #94a3b8; cursor: not-allowed; opacity: 0.75; }
+    .btn-secondary { background: #475569; }
+    .btn-secondary:hover:not(:disabled) { background: #334155; }
+    .btn-success { background: var(--ok); }
+    .btn-success:hover:not(:disabled) { background: #15803d; }
+    .btn-danger { background: var(--err); }
+    .btn-danger:hover:not(:disabled) { background: #b91c1c; }
+    .btn-outline { background: transparent; color: var(--primary); border: 1px solid var(--primary); }
+    .btn-sm { padding: 5px 10px; font-size: 0.8rem; }
+
+    /* CSV 匯入列表 */
+    .csv-list { margin-top: 12px; display: flex; flex-direction: column; gap: 8px; }
+    .csv-item {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 12px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 0.85rem;
+    }
+
+    /* 感測數值預覽小卡 */
+    .sensor-card {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px;
+      text-align: center;
+    }
+    .sensor-name { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+    .sensor-value { font-size: 1.55rem; font-weight: 800; color: var(--primary); margin-top: 6px; }
+    .sensor-unit { font-size: 0.85rem; font-weight: 500; color: var(--muted); }
+
+    /* 圖表標籤切換按鈕 */
+    .chip-group { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .chip {
+      padding: 6px 12px;
+      border-radius: 99px;
+      border: 2px solid var(--border);
+      background: #fff;
+      font-size: 0.83rem;
+      font-weight: 600;
+      cursor: pointer;
+      color: var(--muted);
+      transition: 0.15s;
+      user-select: none;
+    }
+    .chip.active { color: #fff; border-color: transparent; }
+    .chart-wrapper { position: relative; height: 360px; width: 100%; }
+    @media (max-width: 600px) { .chart-wrapper { height: 280px; } }
+
+    /* RGB 控制卡片（1/4, 2/5, 3/6 並列對照） */
+    .rgb-card {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      background: #f8fafc;
+    }
+    .rgb-card-title {
+      font-size: 1.05rem;
+      font-weight: 800;
+      text-align: center;
+      margin-bottom: 12px;
+      padding-bottom: 8px;
+      border-bottom: 1px solid var(--border);
+    }
+    .rgb-compare-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .rgb-subbox {
+      background: #fff;
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      padding: 10px 6px;
+      text-align: center;
+    }
+    .rgb-sub-label {
+      font-size: 0.74rem;
+      color: var(--muted);
+      font-weight: 600;
+      margin-bottom: 8px;
+    }
+    .led-indicator-sm {
+      width: 24px;
+      height: 24px;
+      border-radius: 50%;
+      margin: 0 auto 6px auto;
+      background: #cbd5e1;
+      border: 2px solid #94a3b8;
+      transition: 0.2s;
+      cursor: help;
+    }
+    .led-indicator {
+      width: 40px;
+      height: 40px;
+      border-radius: 50%;
+      margin: 0 auto 6px auto;
+      background: #cbd5e1;
+      border: 3px solid #94a3b8;
+      transition: 0.25s;
+      cursor: help;
+    }
+    .r-on { background: #ef4444; border-color: #b91c1c; box-shadow: 0 0 14px rgba(239,68,68,0.75); }
+    .g-on { background: #22c55e; border-color: #15803d; box-shadow: 0 0 14px rgba(34,197,94,0.75); }
+    .b-on { background: #3b82f6; border-color: #1d4ed8; box-shadow: 0 0 14px rgba(59,130,246,0.75); }
+    .pin-state-text { font-weight: 700; font-size: 0.82rem; color: var(--muted); }
+    .rgb-btn-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+
+<header>
+  <div class="header-inner">
+    <div class="app-title">
+      <span>ESP32 物聯網監控台</span>
+      <span id="globalConnBadge" class="badge badge-warn">未連線</span>
+    </div>
+    <nav class="tabs">
+      <button class="tab-btn active" onclick="switchTab('tab1', this)">1. 連線與設定</button>
+      <button class="tab-btn" onclick="switchTab('tab2', this)">2. 感測器圖表</button>
+      <button class="tab-btn" onclick="switchTab('tab3', this)">3. RGB LED 控制</button>
+    </nav>
+  </div>
+</header>
+
+<main>
+  <!-- ==================== 分頁 1：ThingSpeak 連線與資料設定 ==================== -->
+  <section id="tab1" class="tab-panel active">
+    <div id="connSummaryBar" class="status-bar hidden">
+      <div>
+        <span id="connStatusText" class="badge badge-ok">已連線</span>
+        <span id="connSummaryDetail" style="margin-left:8px; color:var(--muted);"></span>
+      </div>
+      <button class="btn btn-outline btn-sm" onclick="showConfigForm()">重新設定連線</button>
+    </div>
+
+    <div id="configFormCard" class="card">
+      <div class="card-header">
+        <h2 class="card-title">ThingSpeak 頻道設定</h2>
+        <div>
+          <input type="file" id="csvFileInput" accept=".csv,text/csv" class="hidden" onchange="handleCSVImport(event)">
+          <button class="btn btn-secondary btn-sm" onclick="document.getElementById('csvFileInput').click()">匯入 CSV 檔</button>
+        </div>
+      </div>
+
+      <div id="csvResultArea" class="hidden" style="margin-bottom: 16px;">
+        <div style="font-size:0.85rem; color:var(--muted); font-weight:600;">已匯入的頻道清單（點擊即可帶入對應欄位）：</div>
+        <div id="csvList" class="csv-list"></div>
+      </div>
+
+      <div class="grid-2">
+        <div style="background:#f8fafc; padding:14px; border-radius:10px; border:1px solid var(--border);">
+          <strong style="display:block; margin-bottom:10px; color:var(--primary);">感測頻道 (Field 1~6)</strong>
+          <label>頻道名稱</label>
+          <input type="text" id="s_name" placeholder="例如：ESP32_Sensors">
+          <label>Channel ID</label>
+          <input type="text" id="s_id" placeholder="例如：3620790">
+          <label>Write API Key</label>
+          <input type="text" id="s_write" placeholder="選填（讀取圖表非必填）">
+          <label>Read API Key</label>
+          <input type="text" id="s_read" placeholder="必填">
+        </div>
+
+        <div style="background:#f8fafc; padding:14px; border-radius:10px; border:1px solid var(--border);">
+          <strong style="display:block; margin-bottom:10px; color:var(--primary);">開關控制頻道 (RGB Field 1~6)</strong>
+          <label>頻道名稱</label>
+          <input type="text" id="c_name" placeholder="例如：ESP32_RGB_Control">
+          <label>Channel ID</label>
+          <input type="text" id="c_id" placeholder="例如：3620792">
+          <label>Write API Key</label>
+          <input type="text" id="c_write" placeholder="必填（控制開關用）">
+          <label>Read API Key</label>
+          <input type="text" id="c_read" placeholder="必填（讀取狀態用）">
+        </div>
+      </div>
+
+      <div style="margin-top:14px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+        <span style="font-size:0.8rem; color:var(--muted);">CSV 格式：名稱,channelID,write apikey,read apikey（一列一筆）</span>
+        <button class="btn" onclick="confirmAndConnect()">確認輸入並連線</button>
+      </div>
+      <div id="configErrMsg" style="color:var(--err); font-size:0.88rem; margin-top:8px; font-weight:600;"></div>
+    </div>
+
+    <!-- 最新感測數值預覽小卡（小數點後 1 位） -->
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">最新感測數值預覽（自動每 15 秒更新）</h2>
+        <span id="tab1LastTime" style="font-size:0.82rem; color:var(--muted);">尚未接收資料</span>
+      </div>
+      <div class="grid-3">
+        <div class="sensor-card">
+          <div class="sensor-name">光敏 AO (Field 1)</div>
+          <div class="sensor-value" id="prev_f1">--</div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-name">光敏 DO (Field 2)</div>
+          <div class="sensor-value" id="prev_f2">--</div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-name">DHT 溫度 (Field 3)</div>
+          <div class="sensor-value"><span id="prev_f3">--</span> <span class="sensor-unit">°C</span></div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-name">DHT 濕度 (Field 4)</div>
+          <div class="sensor-value"><span id="prev_f4">--</span> <span class="sensor-unit">%</span></div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-name">DS1 溫度 (Field 5)</div>
+          <div class="sensor-value"><span id="prev_f5">--</span> <span class="sensor-unit">°C</span></div>
+        </div>
+        <div class="sensor-card">
+          <div class="sensor-name">DS2 溫度 (Field 6)</div>
+          <div class="sensor-value"><span id="prev_f6">--</span> <span class="sensor-unit">°C</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 分頁 2：感測器時間序圖表 ==================== -->
+  <section id="tab2" class="tab-panel">
+    <div class="status-bar">
+      <div>
+        <span id="tab2ConnBadge" class="badge badge-warn">未連線</span>
+        <strong id="tab2ChInfo" style="margin-left:8px;">尚未設定感測頻道</strong>
+      </div>
+      <div style="color:var(--muted);">最後資料點：<span id="tab2LastTime">--</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">感測器時間序折線圖</h2>
+        <div style="display:flex; align-items:center; gap:8px;">
+          <label for="rangeSelect" style="margin:0; white-space:nowrap;">查詢範圍：</label>
+          <select id="rangeSelect" style="margin:0; width:auto;" onchange="fetchChartData()">
+            <option value="results=10">10 點</option>
+            <option value="results=20" selected>20 點</option>
+            <option value="results=30">30 點</option>
+            <option value="results=40">40 點</option>
+            <option value="results=50">50 點</option>
+            <option value="minutes=60">1 小時</option>
+            <option value="minutes=120">2 小時</option>
+            <option value="minutes=1440">1 日</option>
+            <option value="minutes=2880">2 日</option>
+          </select>
+        </div>
+      </div>
+
+      <div class="chip-group" id="sensorChips"></div>
+
+      <div class="chart-wrapper">
+        <canvas id="sensorChart"></canvas>
+      </div>
+    </div>
+  </section>
+
+  <!-- ==================== 分頁 3：RGB LED 控制（1/4, 2/5, 3/6 並列顯示） ==================== -->
+  <section id="tab3" class="tab-panel">
+    <div class="status-bar">
+      <div>
+        <span id="tab3ConnBadge" class="badge badge-warn">未連線</span>
+        <strong id="tab3ChInfo" style="margin-left:8px;">尚未設定開關頻道</strong>
+      </div>
+      <div style="color:var(--muted);">最後資料點：<span id="tab3LastTime">--</span></div>
+    </div>
+
+    <div class="card">
+      <div class="card-header">
+        <h2 class="card-title">RGB LED 遠端開關控制與狀態對照（每 3 秒自動讀取）</h2>
+        <span id="rgbCooldownBadge" class="badge badge-ok">可發送指令</span>
+      </div>
+
+      <div class="grid-3 rgb-grid">
+        <!-- R 卡片 (Field 1 & 4) -->
+        <div class="rgb-card">
+          <div class="rgb-card-title" style="color:#dc2626;">紅燈 (R)</div>
+          <div class="rgb-compare-grid">
+            <div class="rgb-subbox">
+              <div class="rgb-sub-label">指令 (Field 1)</div>
+              <div class="led-indicator-sm" id="cmd_led_r" title="尚未讀取資料"></div>
+              <div class="pin-state-text" id="cmd_text_r">OFF</div>
+            </div>
+            <div class="rgb-subbox">
+              <div class="rgb-sub-label">實際 (Field 4)</div>
+              <div class="led-indicator" id="pin_led_r" title="尚未讀取資料"></div>
+              <div class="pin-state-text" id="pin_text_r">OFF (LOW)</div>
+            </div>
+          </div>
+          <div class="rgb-btn-row">
+            <button id="btn_r_on" class="btn btn-success btn-sm" onclick="setRgb('r', 1)">ON</button>
+            <button id="btn_r_off" class="btn btn-danger btn-sm" onclick="setRgb('r', 0)">OFF</button>
+          </div>
+        </div>
+
+        <!-- G 卡片 (Field 2 & 5) -->
+        <div class="rgb-card">
+          <div class="rgb-card-title" style="color:#16a34a;">綠燈 (G)</div>
+          <div class="rgb-compare-grid">
+            <div class="rgb-subbox">
+              <div class="rgb-sub-label">指令 (Field 2)</div>
+              <div class="led-indicator-sm" id="cmd_led_g" title="尚未讀取資料"></div>
+              <div class="pin-state-text" id="cmd_text_g">OFF</div>
+            </div>
+            <div class="rgb-subbox">
+              <div class="rgb-sub-label">實際 (Field 5)</div>
+              <div class="led-indicator" id="pin_led_g" title="尚未讀取資料"></div>
+              <div class="pin-state-text" id="pin_text_g">OFF (LOW)</div>
+            </div>
+          </div>
+          <div class="rgb-btn-row">
+            <button id="btn_g_on" class="btn btn-success btn-sm" onclick="setRgb('g', 1)">ON</button>
+            <button id="btn_g_off" class="btn btn-danger btn-sm" onclick="setRgb('g', 0)">OFF</button>
+          </div>
+        </div>
+
+        <!-- B 卡片 (Field 3 & 6) -->
+        <div class="rgb-card">
+          <div class="rgb-card-title" style="color:#2563eb;">藍燈 (B)</div>
+          <div class="rgb-compare-grid">
+            <div class="rgb-subbox">
+              <div class="rgb-sub-label">指令 (Field 3)</div>
+              <div class="led-indicator-sm" id="cmd_led_b" title="尚未讀取資料"></div>
+              <div class="pin-state-text" id="cmd_text_b">OFF</div>
+            </div>
+            <div class="rgb-subbox">
+              <div class="rgb-sub-label">實際 (Field 6)</div>
+              <div class="led-indicator" id="pin_led_b" title="尚未讀取資料"></div>
+              <div class="pin-state-text" id="pin_text_b">OFF (LOW)</div>
+            </div>
+          </div>
+          <div class="rgb-btn-row">
+            <button id="btn_b_on" class="btn btn-success btn-sm" onclick="setRgb('b', 1)">ON</button>
+            <button id="btn_b_off" class="btn btn-danger btn-sm" onclick="setRgb('b', 0)">OFF</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="rgbMsgBox" style="margin-top:14px; font-size:0.88rem; color:var(--muted); text-align:center;">
+        滑鼠移至各圓圈可檢視該筆資料的日期、時間與數值。點擊 ON / OFF 立即發送指令至 Field 1~3。
+      </div>
+    </div>
+  </section>
+</main>
+
+<script>
+  // ==================== 全域狀態與設定 ====================
+  let config = {
+    sensor: { name: '', id: '', write: '', read: '' },
+    ctrl: { name: '', id: '', write: '', read: '' }
+  };
+
+  let sensorTimer = null;   // Channel 1 自動輪詢 (15秒)
+  let rgbTimer = null;      // Channel 2 自動輪詢 (3秒)
+  let rgbCooldownTimer = null;
+  let isRgbCooldown = false;
+
+  // 目前雲端讀取到的 RGB 狀態 (Field 1~3 指令與 Field 4~6 實際腳位) 與最後時間
+  let rgbCmd = { r: 0, g: 0, b: 0 };
+  let rgbPin = { r: 0, g: 0, b: 0 };
+  let lastRgbTimeStr = '--';
+
+  // Chart.js 設定：預設顯示三個溫度感測值（DHT 溫度、DS18B20 #1、DS18B20 #2）
+  let sensorChart = null;
+  let lastFeedsData = [];
+  let chartFullDates = []; // 儲存完整日期時間 (YYYY/MM/DD HH:mm:ss) 供 Tooltip 顯示
+  const SENSOR_META = [
+    { key: 'field1', label: '光敏 AO',    unit: 'ADC',  color: '#f59e0b', active: false },
+    { key: 'field2', label: '光敏 DO',    unit: '狀態', color: '#64748b', active: false },
+    { key: 'field3', label: 'DHT 溫度',   unit: '°C',   color: '#ef4444', active: true  },
+    { key: 'field4', label: 'DHT 濕度',   unit: '%',    color: '#3b82f6', active: false },
+    { key: 'field5', label: 'DS18B20 #1', unit: '°C',   color: '#10b981', active: true  },
+    { key: 'field6', label: 'DS18B20 #2', unit: '°C',   color: '#8b5cf6', active: true  }
+  ];
+
+  // ==================== 工具函式 ====================
+  function formatOneDecimal(val) {
+    if (val === null || val === undefined || val === '') return '--';
+    const num = parseFloat(val);
+    return isNaN(num) ? '--' : num.toFixed(1);
+  }
+
+  function formatFullDateTime(isoStr) {
+    if (!isoStr) return '--';
+    const dt = new Date(isoStr);
+    const y = dt.getFullYear();
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    const ss = String(dt.getSeconds()).padStart(2, '0');
+    return `${y}/${m}/${d} ${hh}:${mm}:${ss}`;
+  }
+
+  function formatShortDateTime(isoStr) {
+    if (!isoStr) return '--';
+    const dt = new Date(isoStr);
+    const m = String(dt.getMonth() + 1).padStart(2, '0');
+    const d = String(dt.getDate()).padStart(2, '0');
+    const hh = String(dt.getHours()).padStart(2, '0');
+    const mm = String(dt.getMinutes()).padStart(2, '0');
+    const ss = String(dt.getSeconds()).padStart(2, '0');
+    return `${m}/${d} ${hh}:${mm}:${ss}`;
+  }
+
+  // ==================== 初始化 ====================
+  window.addEventListener('DOMContentLoaded', () => {
+    registerServiceWorker();
+    initSensorChips();
+    initChart();
+    loadSavedConfig();
+  });
+
+  function registerServiceWorker() {
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.register('./sw.js')
+        .then(() => console.log('Service Worker 註冊成功'))
+        .catch(err => console.warn('Service Worker 註冊失敗:', err));
+    }
+  }
+
+  function switchTab(tabId, btnEl) {
+    document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+    document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+    document.getElementById(tabId).classList.add('active');
+    btnEl.classList.add('active');
+    if (tabId === 'tab2' && sensorChart) {
+      sensorChart.resize();
+      updateChartView();
+    }
+  }
+
+  // ==================== 分頁 1：設定與 CSV 匯入 ====================
+  function loadSavedConfig() {
+    const raw = localStorage.getItem('esp32_ts_pwa_cfg');
+    if (!raw) return;
+    try {
+      const saved = JSON.parse(raw);
+      document.getElementById('s_name').value  = saved.sensor?.name || '';
+      document.getElementById('s_id').value    = saved.sensor?.id || '';
+      document.getElementById('s_write').value = saved.sensor?.write || '';
+      document.getElementById('s_read').value  = saved.sensor?.read || '';
+      document.getElementById('c_name').value  = saved.ctrl?.name || '';
+      document.getElementById('c_id').value    = saved.ctrl?.id || '';
+      document.getElementById('c_write').value = saved.ctrl?.write || '';
+      document.getElementById('c_read').value  = saved.ctrl?.read || '';
+    } catch (e) {}
+  }
+
+  function handleCSVImport(event) {
+    const file = event.target.files[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const text = e.target.result;
+      const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      const listEl = document.getElementById('csvList');
+      listEl.innerHTML = '';
+
+      let count = 0;
+      lines.forEach((line, idx) => {
+        const cols = line.split(',').map(c => c.trim());
+        if (cols.length < 4) return;
+        if (idx === 0 && (cols[1].toLowerCase().includes('channel') || isNaN(cols[1]))) return;
+
+        const [name, id, writeKey, readKey] = cols;
+        count++;
+        const item = document.createElement('div');
+        item.className = 'csv-item';
+        item.innerHTML = `
+          <div><strong>${name}</strong> ｜ ID: ${id}</div>
+          <div style="display:flex; gap:6px;">
+            <button class="btn btn-sm btn-outline" onclick='applyCsvRow("sensor", ${JSON.stringify({name, id, writeKey, readKey})})'>設為感測頻道</button>
+            <button class="btn btn-sm btn-outline" onclick='applyCsvRow("ctrl", ${JSON.stringify({name, id, writeKey, readKey})})'>設為開關頻道</button>
+          </div>
+        `;
+        listEl.appendChild(item);
+      });
+
+      if (count > 0) {
+        document.getElementById('csvResultArea').classList.remove('hidden');
+      } else {
+        alert('CSV 格式不符，請確認每列格式為：名稱,channelID,write apikey,read apikey');
+      }
+      event.target.value = '';
+    };
+    reader.readAsText(file, 'UTF-8');
+  }
+
+  function applyCsvRow(type, data) {
+    const prefix = type === 'sensor' ? 's' : 'c';
+    document.getElementById(`${prefix}_name`).value  = data.name;
+    document.getElementById(`${prefix}_id`).value    = data.id;
+    document.getElementById(`${prefix}_write`).value = data.writeKey;
+    document.getElementById(`${prefix}_read`).value  = data.readKey;
+  }
+
+  async function confirmAndConnect() {
+    const errEl = document.getElementById('configErrMsg');
+    errEl.innerText = '';
+
+    config = {
+      sensor: {
+        name:  document.getElementById('s_name').value.trim() || '感測頻道',
+        id:    document.getElementById('s_id').value.trim(),
+        write: document.getElementById('s_write').value.trim(),
+        read:  document.getElementById('s_read').value.trim()
+      },
+      ctrl: {
+        name:  document.getElementById('c_name').value.trim() || '開關頻道',
+        id:    document.getElementById('c_id').value.trim(),
+        write: document.getElementById('c_write').value.trim(),
+        read:  document.getElementById('c_read').value.trim()
+      }
+    };
+
+    if (!config.sensor.id || !config.sensor.read || !config.ctrl.id || !config.ctrl.write || !config.ctrl.read) {
+      errEl.innerText = '請完整填寫必填項目（感測 ID/Read Key 與開關 ID/Write Key/Read Key）。';
+      return;
+    }
+
+    localStorage.setItem('esp32_ts_pwa_cfg', JSON.stringify(config));
+
+    document.getElementById('tab2ChInfo').innerText = `${config.sensor.name} (ID: ${config.sensor.id})`;
+    document.getElementById('tab3ChInfo').innerText = `${config.ctrl.name} (ID: ${config.ctrl.id})`;
+
+    document.getElementById('configFormCard').classList.add('hidden');
+    document.getElementById('connSummaryBar').classList.remove('hidden');
+    document.getElementById('connSummaryDetail').innerText =
+      `感測：${config.sensor.name} (${config.sensor.id}) ｜ 開關：${config.ctrl.name} (${config.ctrl.id})`;
+
+    setGlobalStatus('連線中...', 'warn');
+
+    await fetchLatestSensors();
+    await fetchChartData();
+    await fetchRgbChannel();
+    startAutoPolling();
+  }
+
+  function showConfigForm() {
+    stopAutoPolling();
+    document.getElementById('configFormCard').classList.remove('hidden');
+    document.getElementById('connSummaryBar').classList.add('hidden');
+    setGlobalStatus('設定編輯中（已暫停自動更新）', 'warn');
+  }
+
+  function setGlobalStatus(text, level) {
+    const cls = `badge badge-${level}`;
+    ['globalConnBadge', 'tab2ConnBadge', 'tab3ConnBadge', 'connStatusText'].forEach(id => {
+      const el = document.getElementById(id);
+      if (el) { el.className = cls; el.innerText = text; }
+    });
+  }
+
+  function startAutoPolling() {
+    stopAutoPolling();
+    sensorTimer = setInterval(() => {
+      fetchLatestSensors();
+      fetchChartData();
+    }, 15000);
+    rgbTimer = setInterval(() => {
+      fetchRgbChannel();
+    }, 3000);
+  }
+
+  function stopAutoPolling() {
+    if (sensorTimer) { clearInterval(sensorTimer); sensorTimer = null; }
+    if (rgbTimer) { clearInterval(rgbTimer); rgbTimer = null; }
+  }
+
+  // ==================== 資料讀取 API ====================
+  async function fetchLatestSensors() {
+    if (!config.sensor.id || !config.sensor.read) return;
+    const url = `https://api.thingspeak.com/channels/${config.sensor.id}/feeds/last.json?api_key=${config.sensor.read}`;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
+
+      document.getElementById('prev_f1').innerText = formatOneDecimal(d.field1);
+      document.getElementById('prev_f2').innerText = formatOneDecimal(d.field2);
+      document.getElementById('prev_f3').innerText = formatOneDecimal(d.field3);
+      document.getElementById('prev_f4').innerText = formatOneDecimal(d.field4);
+      document.getElementById('prev_f5').innerText = formatOneDecimal(d.field5);
+      document.getElementById('prev_f6').innerText = formatOneDecimal(d.field6);
+
+      const timeStr = d.created_at ? formatFullDateTime(d.created_at) : '無資料';
+      document.getElementById('tab1LastTime').innerText = `最後接收：${timeStr}`;
+      document.getElementById('tab2LastTime').innerText = timeStr;
+      setGlobalStatus('已連線（自動更新中）', 'ok');
+    } catch (e) {
+      setGlobalStatus('讀取異常（自動重試中）', 'err');
+    }
+  }
+
+  // ==================== 分頁 2：Chart.js 時間序圖表 ====================
+  function initSensorChips() {
+    const container = document.getElementById('sensorChips');
+    container.innerHTML = '';
+    SENSOR_META.forEach((meta) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'chip' + (meta.active ? ' active' : '');
+      btn.innerText = meta.label;
+      if (meta.active) btn.style.backgroundColor = meta.color;
+      btn.onclick = () => {
+        meta.active = !meta.active;
+        btn.classList.toggle('active', meta.active);
+        btn.style.backgroundColor = meta.active ? meta.color : '#fff';
+        updateChartView();
+      };
+      container.appendChild(btn);
+    });
+  }
+
+  function initChart() {
+    const ctx = document.getElementById('sensorChart').getContext('2d');
+    sensorChart = new Chart(ctx, {
+      type: 'line',
+      data: { labels: [], datasets: [] },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        plugins: {
+          legend: { position: 'top' },
+          tooltip: {
+            callbacks: {
+              title: (items) => {
+                if (!items.length) return '';
+                const idx = items[0].dataIndex;
+                return `日期時間：${chartFullDates[idx] || items[0].label}`;
+              },
+              label: (item) => {
+                const val = item.parsed.y;
+                return `${item.dataset.label}: ${val}`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: { title: { display: true, text: '日期與時間' }, ticks: { maxRotation: 45, minRotation: 0 } },
+          y: { title: { display: true, text: '數值 (°C)' }, beginAtZero: false }
+        }
+      }
+    });
+  }
+
+  async function fetchChartData() {
+    if (!config.sensor.id || !config.sensor.read) return;
+    const rangeParam = document.getElementById('rangeSelect').value;
+    const url = `https://api.thingspeak.com/channels/${config.sensor.id}/feeds.json?api_key=${config.sensor.read}&${rangeParam}`;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const json = await res.json();
+      lastFeedsData = json.feeds || [];
+      if (lastFeedsData.length > 0) {
+        const latestTime = formatFullDateTime(lastFeedsData[lastFeedsData.length - 1].created_at);
+        document.getElementById('tab2LastTime').innerText = latestTime;
+      }
+      updateChartView();
+    } catch (e) {
+      console.warn('圖表資料讀取失敗:', e);
+    }
+  }
+
+  function updateChartView() {
+    if (!sensorChart) return;
+
+    // 統一包含日期與時間：X 軸顯示 MM/DD HH:mm:ss，Tooltip 顯示 YYYY/MM/DD HH:mm:ss
+    const labels = lastFeedsData.map(f => formatShortDateTime(f.created_at));
+    chartFullDates = lastFeedsData.map(f => formatFullDateTime(f.created_at));
+
+    const activeMetas = SENSOR_META.filter(m => m.active);
+    let allVals = [];
+
+    const datasets = activeMetas.map(meta => {
+      const dataPoints = lastFeedsData.map(f => {
+        const v = parseFloat(f[meta.key]);
+        if (isNaN(v)) return null;
+        allVals.push(v);
+        return v;
+      });
+      return {
+        label: `${meta.label} (${meta.unit})`,
+        data: dataPoints,
+        borderColor: meta.color,
+        backgroundColor: meta.color,
+        borderWidth: 2,
+        pointRadius: 2.5,
+        tension: 0.25,
+        spanGaps: true
+      };
+    });
+
+    const units = [...new Set(activeMetas.map(m => m.unit))];
+    let yTitle = '數值';
+    if (activeMetas.length === 1) {
+      yTitle = `${activeMetas[0].label} (${activeMetas[0].unit})`;
+    } else if (units.length === 1) {
+      yTitle = `數值 (${units[0]})`;
+    } else if (units.length > 1) {
+      yTitle = `混合數值 (${units.join(' / ')})`;
+    }
+
+    sensorChart.options.scales.y.title.text = yTitle;
+    if (allVals.length > 0) {
+      const minV = Math.min(...allVals);
+      const maxV = Math.max(...allVals);
+      const pad = (maxV - minV) === 0 ? 1 : (maxV - minV) * 0.12;
+      sensorChart.options.scales.y.min = Math.floor((minV - pad) * 10) / 10;
+      sensorChart.options.scales.y.max = Math.ceil((maxV + pad) * 10) / 10;
+    } else {
+      delete sensorChart.options.scales.y.min;
+      delete sensorChart.options.scales.y.max;
+    }
+
+    sensorChart.data.labels = labels;
+    sensorChart.data.datasets = datasets;
+    sensorChart.update();
+  }
+
+  // ==================== 分頁 3：RGB LED 控制（1/4, 2/5, 3/6 並列顯示 + 圓圈懸停提示） ====================
+  async function fetchRgbChannel() {
+    if (!config.ctrl.id || !config.ctrl.read) return;
+    const url = `https://api.thingspeak.com/channels/${config.ctrl.id}/feeds/last.json?api_key=${config.ctrl.read}`;
+    try {
+      const res = await fetch(url, { cache: 'no-store' });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      const d = await res.json();
+
+      if (d.field1 !== null) rgbCmd.r = parseInt(d.field1) === 1 ? 1 : 0;
+      if (d.field2 !== null) rgbCmd.g = parseInt(d.field2) === 1 ? 1 : 0;
+      if (d.field3 !== null) rgbCmd.b = parseInt(d.field3) === 1 ? 1 : 0;
+
+      rgbPin.r = parseInt(d.field4) === 1 ? 1 : 0;
+      rgbPin.g = parseInt(d.field5) === 1 ? 1 : 0;
+      rgbPin.b = parseInt(d.field6) === 1 ? 1 : 0;
+
+      lastRgbTimeStr = d.created_at ? formatFullDateTime(d.created_at) : '無資料';
+      document.getElementById('tab3LastTime').innerText = lastRgbTimeStr;
+
+      updateRgbUI();
+    } catch (e) {
+      console.warn('RGB 頻道讀取失敗:', e);
+    }
+  }
+
+  function updateRgbUI() {
+    const fieldMap = {
+      r: { cmdF: 'Field 1 (R 指令)', pinF: 'Field 4 (R 實際)' },
+      g: { cmdF: 'Field 2 (G 指令)', pinF: 'Field 5 (G 實際)' },
+      b: { cmdF: 'Field 3 (B 指令)', pinF: 'Field 6 (B 實際)' }
+    };
+
+    ['r', 'g', 'b'].forEach(c => {
+      // Field 1~3：指令狀態
+      const cmdOn = rgbCmd[c] === 1;
+      const cmdLed = document.getElementById(`cmd_led_${c}`);
+      const cmdTxt = document.getElementById(`cmd_text_${c}`);
+      cmdLed.className = cmdOn ? `led-indicator-sm ${c}-on` : 'led-indicator-sm';
+      cmdLed.title = `${fieldMap[c].cmdF}\n日期時間：${lastRgbTimeStr}\n數值：${rgbCmd[c]} (${cmdOn ? 'ON' : 'OFF'})`;
+      cmdTxt.innerText = cmdOn ? 'ON (1)' : 'OFF (0)';
+      cmdTxt.style.color = cmdOn ? 'var(--ok)' : 'var(--muted)';
+
+      // Field 4~6：實際腳位狀態
+      const pinOn = rgbPin[c] === 1;
+      const pinLed = document.getElementById(`pin_led_${c}`);
+      const pinTxt = document.getElementById(`pin_text_${c}`);
+      pinLed.className = pinOn ? `led-indicator ${c}-on` : 'led-indicator';
+      pinLed.title = `${fieldMap[c].pinF}\n日期時間：${lastRgbTimeStr}\n數值：${rgbPin[c]} (${pinOn ? 'ON / HIGH' : 'OFF / LOW'})`;
+      pinTxt.innerText = pinOn ? 'ON (HIGH)' : 'OFF (LOW)';
+      pinTxt.style.color = pinOn ? 'var(--ok)' : 'var(--muted)';
+    });
+  }
+
+  async function setRgb(color, targetState) {
+    if (!config.ctrl.write) {
+      document.getElementById('rgbMsgBox').innerText = '尚未設定開關頻道的 Write API Key。';
+      return;
+    }
+    if (isRgbCooldown) {
+      document.getElementById('rgbMsgBox').innerText = 'ThingSpeak 免費版限制 15 秒更新一次，請等待冷卻結束。';
+      return;
+    }
+
+    const nextCmd = { ...rgbCmd };
+    nextCmd[color] = targetState;
+
+    const url = `https://api.thingspeak.com/update?api_key=${config.ctrl.write}&field1=${nextCmd.r}&field2=${nextCmd.g}&field3=${nextCmd.b}&field4=${rgbPin.r}&field5=${rgbPin.g}&field6=${rgbPin.b}`;
+    document.getElementById('rgbMsgBox').innerText = `正在發送 ${color.toUpperCase()} -> ${targetState === 1 ? 'ON' : 'OFF'} 指令至雲端...`;
+
+    try {
+      const res = await fetch(url);
+      const entryId = await res.text();
+      if (parseInt(entryId) > 0) {
+        rgbCmd = nextCmd;
+        updateRgbUI();
+        document.getElementById('rgbMsgBox').innerText = `指令已送出 (Entry ID: ${entryId})，等待 ESP32 執行並回報實際狀態...`;
+        startRgbCooldown();
+      } else {
+        document.getElementById('rgbMsgBox').innerText = '寫入被拒絕（回傳 0），請確認是否間隔超過 15 秒或 Write API Key 正確。';
+      }
+    } catch (e) {
+      document.getElementById('rgbMsgBox').innerText = `發送失敗：${e.message}`;
+    }
+  }
+
+  function startRgbCooldown() {
+    isRgbCooldown = true;
+    let sec = 16;
+    const badge = document.getElementById('rgbCooldownBadge');
+    const btnIds = ['btn_r_on', 'btn_r_off', 'btn_g_on', 'btn_g_off', 'btn_b_on', 'btn_b_off'];
+    const btns = btnIds.map(id => document.getElementById(id));
+    btns.forEach(b => b.disabled = true);
+    badge.className = 'badge badge-warn';
+    badge.innerText = `冷卻中 (${sec}s)`;
+
+    if (rgbCooldownTimer) clearInterval(rgbCooldownTimer);
+    rgbCooldownTimer = setInterval(() => {
+      sec--;
+      if (sec <= 0) {
+        clearInterval(rgbCooldownTimer);
+        isRgbCooldown = false;
+        btns.forEach(b => b.disabled = false);
+        badge.className = 'badge badge-ok';
+        badge.innerText = '可發送指令';
+      } else {
+        badge.innerText = `冷卻中 (${sec}s)`;
+      }
+    }, 1000);
+  }
+</script>
+</body>
+</html>

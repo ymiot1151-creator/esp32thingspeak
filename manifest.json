@@ -1,0 +1,18 @@
+{
+  "name": "ESP32 物聯網監控台",
+  "short_name": "ESP32監控",
+  "description": "整合 ThingSpeak 雙頻道感測器監測、時間序圖表與 RGB LED 遠端控制之 PWA 應用程式",
+  "start_url": "./index.html",
+  "display": "standalone",
+  "background_color": "#f1f5f9",
+  "theme_color": "#2563eb",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "./icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ]
+}
